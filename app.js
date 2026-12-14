@@ -31,10 +31,16 @@ module.exports = async (req, res) => {
       return res.json({ ok: 1 });
     }
     if (op === 'busca') {
-      const key = process.env.TMDB_KEY;
+      const key = (process.env.TMDB_KEY || '').trim().replace(/^["']|["']$/g, '');
       if (!key) return res.status(500).json({ error: 'TMDB_KEY ausente' });
-      const r = await fetch('https://api.themoviedb.org/3/search/movie?include_adult=false&language=pt-BR&api_key=' + encodeURIComponent(key) + '&query=' + encodeURIComponent(req.query.q || ''));
-      if (!r.ok) return res.status(502).json({ error: 'tmdb ' + r.status });
+      const jwt = key.length > 40; // "API Read Access Token" em vez da "API Key" (v3)
+      const url = 'https://api.themoviedb.org/3/search/multi?include_adult=false&language=pt-BR&query=' + encodeURIComponent(req.query.q || '') + (jwt ? '' : '&api_key=' + encodeURIComponent(key));
+      const r = await fetch(url, jwt ? { headers: { Authorization: 'Bearer ' + key } } : undefined);
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        console.error('TMDB', r.status, d.status_message);
+        return res.status(502).json({ error: 'tmdb ' + r.status + (d.status_message ? ': ' + d.status_message : '') });
+      }
       const j = await r.json();
       return res.json((j.results || []).slice(0, 8).map(x => ({
         key: 't' + x.id, title: x.title, year: (x.release_date || '').slice(0, 4),
